@@ -1,0 +1,12 @@
+FROM apache/spark:4.0.1-python3
+
+USER root
+RUN if ! command -v pip3 >/dev/null 2>&1; then \
+      apt-get update && apt-get install -y --no-install-recommends python3-pip && rm -rf /var/lib/apt/lists/*; \
+    fi && \
+    pip3 install --no-cache-dir "pandas<3" pyarrow numpy scipy scikit-learn "protobuf<6" obspy && \
+    mkdir -p /opt/spark/ivy-cache /opt/spark/work-dir && \
+    chown -R spark:spark /opt/spark/ivy-cache /opt/spark/work-dir
+
+USER spark
+ENV PYTHONPATH=/app/seismohelpers:/app/src

@@ -1,0 +1,25 @@
+{
+  "model_name": "eew_magnitude",
+  "model_version": "v2",
+  "type": "linear",
+  "feature_version": "v2",
+  "features": [
+    "mean_log10_pd",
+    "mean_tauc",
+    "mean_log_dist",
+    "max_log10_pd",
+    "dt_02_s"
+  ],
+  "coefficients": [
+    0.3784560701104184,
+    0.1629900154457846,
+    0.7325736251780087,
+    0.14948998184166282,
+    -0.009375994861687081
+  ],
+  "intercept": 4.80376484951945,
+  "alert_threshold": 4.0,
+  "trained_at_ms": 1797596898860,
+  "val_2018_mae": 0.2505,
+  "train_years": "2010-2018"
+}

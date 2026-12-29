@@ -1,0 +1,94 @@
+{
+  "type": "record",
+  "name": "topLevelRecord",
+  "fields": [
+    {
+      "name": "run_id",
+      "type": "string"
+    },
+    {
+      "name": "entity_id",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    {
+      "name": "features",
+      "type": [
+        {
+          "type": "map",
+          "values": [
+            "double",
+            "null"
+          ]
+        },
+        "null"
+      ]
+    },
+    {
+      "name": "prediction",
+      "type": [
+        "double",
+        "null"
+      ]
+    },
+    {
+      "name": "baseline",
+      "type": [
+        "double",
+        "null"
+      ]
+    },
+    {
+      "name": "alerted",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    {
+      "name": "is_warmup",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    {
+      "name": "event_ms",
+      "type": [
+        "long",
+        "null"
+      ]
+    },
+    {
+      "name": "third_chunk_arrival_wall_ms",
+      "type": [
+        "long",
+        "null"
+      ]
+    },
+    {
+      "name": "ready_wall_ms",
+      "type": [
+        "long",
+        "null"
+      ]
+    },
+    {
+      "name": "emitted_wall_ms",
+      "type": [
+        "long",
+        "null"
+      ]
+    },
+    {
+      "name": "scoring_rule_version",
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": "v1"
+    }
+  ]
+}

@@ -1,0 +1,209 @@
+{
+ "run_id": "exp1_14d_live",
+ "window": [
+  "2019-07-04T00:00:00Z",
+  "2019-07-18T00:00:00Z"
+ ],
+ "scorer_version": "1.0.0",
+ "uc1": {
+  "triggers": 266436,
+  "picks": 216563,
+  "matched": 63829,
+  "precision": 0.23956597456800133,
+  "recall": 0.2947364046489936,
+  "trigger_minus_pick_ms": {
+   "median": 130.0,
+   "p95": 1480.0
+  }
+ },
+ "station_health": {
+  "rows": 504230,
+  "duplicates": 14,
+  "chunks_too_late": 0,
+  "gap_seconds": 18410069.16
+ },
+ "uc2": {
+  "candidates": 33379,
+  "discarded_share": 0.2382935378531412,
+  "matched_rate": 0.41415929203539825,
+  "false_candidates_per_day": 1063.9285714285713,
+  "catalog_recall_m2_5_within_100km": 0.6849557522123894,
+  "group_matches_agreeing_with_official": 0.9929724596391263,
+  "time_to_match_s": {
+   "median": 56117.314,
+   "p95": 474671.6275
+  }
+ },
+ "uc3": {
+  "v1/2019": {
+   "n": 101360,
+   "pending_label": 0,
+   "brier": 0.016199010017934584,
+   "brier_base_rate": 0.029036580478887523,
+   "brier_skill": 0.4421171587435072,
+   "calibration": [
+    {
+     "bin": "0.0-0.1",
+     "n": 98495,
+     "mean_forecast": 0.014302437718003597,
+     "observed": 0.011645261180770597
+    },
+    {
+     "bin": "0.1-0.2",
+     "n": 979,
+     "mean_forecast": 0.13225604580059722,
+     "observed": 0.13278855975485188
+    },
+    {
+     "bin": "0.2-0.3",
+     "n": 297,
+     "mean_forecast": 0.25147102865132576,
+     "observed": 0.5589225589225589
+    },
+    {
+     "bin": "0.3-0.4",
+     "n": 175,
+     "mean_forecast": 0.3497955582026793,
+     "observed": 0.6742857142857143
+    },
+    {
+     "bin": "0.4-0.5",
+     "n": 139,
+     "mean_forecast": 0.4458451719366504,
+     "observed": 0.6187050359712231
+    },
+    {
+     "bin": "0.5-0.6",
+     "n": 54,
+     "mean_forecast": 0.5436892023128017,
+     "observed": 0.46296296296296297
+    },
+    {
+     "bin": "0.6-0.7",
+     "n": 21,
+     "mean_forecast": 0.626437074083711,
+     "observed": 0.7619047619047619
+    },
+    {
+     "bin": "0.7-0.8",
+     "n": 95,
+     "mean_forecast": 0.7689565031767113,
+     "observed": 0.8
+    },
+    {
+     "bin": "0.8-0.9",
+     "n": 213,
+     "mean_forecast": 0.8493652554388409,
+     "observed": 0.9248826291079812
+    },
+    {
+     "bin": "0.9-1.0",
+     "n": 892,
+     "mean_forecast": 0.9814503321245235,
+     "observed": 0.7892376681614349
+    }
+   ]
+  },
+  "v2/2019": {
+   "n": 101360,
+   "pending_label": 0,
+   "brier": 0.016950177782880858,
+   "brier_base_rate": 0.029036580478887523,
+   "brier_skill": 0.4162474539587979,
+   "calibration": [
+    {
+     "bin": "0.0-0.1",
+     "n": 97248,
+     "mean_forecast": 0.011506531218663674,
+     "observed": 0.010457798617966436
+    },
+    {
+     "bin": "0.1-0.2",
+     "n": 1786,
+     "mean_forecast": 0.13220968160611202,
+     "observed": 0.10694288913773796
+    },
+    {
+     "bin": "0.2-0.3",
+     "n": 765,
+     "mean_forecast": 0.24596633935798556,
+     "observed": 0.4444444444444444
+    },
+    {
+     "bin": "0.3-0.4",
+     "n": 556,
+     "mean_forecast": 0.3496565707488366,
+     "observed": 0.6330935251798561
+    },
+    {
+     "bin": "0.4-0.5",
+     "n": 355,
+     "mean_forecast": 0.44109289387917533,
+     "observed": 0.5943661971830986
+    },
+    {
+     "bin": "0.5-0.6",
+     "n": 142,
+     "mean_forecast": 0.5407375711363197,
+     "observed": 0.7253521126760564
+    },
+    {
+     "bin": "0.6-0.7",
+     "n": 145,
+     "mean_forecast": 0.6544065906970132,
+     "observed": 0.7586206896551724
+    },
+    {
+     "bin": "0.7-0.8",
+     "n": 136,
+     "mean_forecast": 0.7550283986934532,
+     "observed": 0.8823529411764706
+    },
+    {
+     "bin": "0.8-0.9",
+     "n": 121,
+     "mean_forecast": 0.8445699184806306,
+     "observed": 0.9504132231404959
+    },
+    {
+     "bin": "0.9-1.0",
+     "n": 106,
+     "mean_forecast": 0.9346089271018548,
+     "observed": 1.0
+    }
+   ]
+  }
+ },
+ "uc4": {
+  "v1": {
+   "predictions": 33333,
+   "mae_magnitude": 0.9058002951460369,
+   "hits": 29,
+   "misses": 78,
+   "false_alarms": 183,
+   "scoring_latency_ms": {
+    "median": 1566059.0,
+    "p95": 2911015.2
+   },
+   "end_to_end_latency_ms": {
+    "median": 1566059.0,
+    "p95": 2911015.2
+   }
+  },
+  "v2": {
+   "predictions": 33333,
+   "mae_magnitude": 0.909214441983362,
+   "hits": 23,
+   "misses": 84,
+   "false_alarms": 135,
+   "scoring_latency_ms": {
+    "median": 1566059.0,
+    "p95": 2911015.2
+   },
+   "end_to_end_latency_ms": {
+    "median": 1566059.0,
+    "p95": 2911015.2
+   }
+  }
+ }
+}

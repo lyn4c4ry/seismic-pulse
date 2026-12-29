@@ -1,0 +1,4 @@
+=== Deney 5A: 14-Day Scaling (12 partitions, 59,301,449 msgs) ===
+>>> exp5_14d_p4 | cores=4 | shuffle=12 | wall_s=2715.01 | throughput=21842.1 msg/s | bitti=14:32:19 <<<
+>>> exp5_14d_p2 | cores=2 | shuffle=12 | wall_s=4192.15 | throughput=14145.8 msg/s | bitti=15:42:11 <<<
+>>> exp5_14d_p1 | cores=1 | shuffle=12 | wall_s=7430.38 | throughput=7980.9 msg/s | bitti=17:46:02 <<<

@@ -1,0 +1,22 @@
+{
+  "rule_version": "v1",
+  "uc1": {
+    "trigger_on": 4.0,
+    "trigger_off": 1.5,
+    "gap_reset_ms": 1000,
+    "warmup_s": 30.0,
+    "allowed_lateness_ms": 1000,
+    "eew_window_s": 3.0
+  },
+  "uc2": {
+    "assoc_window_ms": 15000,
+    "assoc_close_grace_ms": 5000,
+    "max_assoc_dist_km": 150.0,
+    "preliminary_stations": 3,
+    "confirmed_stations": 4,
+    "match_max_dt_ms": 30000,
+    "match_max_dist_km": 150.0,
+    "revision_rematch_window_ms": 60000,
+    "unmatched_timeout_ms": 86400000
+  }
+}

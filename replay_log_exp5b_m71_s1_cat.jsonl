@@ -1,0 +1,4 @@
+{"producer": "catalog", "replay_offset_ms": 235490068734, "align_at": "2019-07-06T02:45:00.000Z", "wall_zero_ms": 1797871168734, "speed": "1", "start": "2019-07-06T02:45:00Z", "end": "2019-07-06T03:45:00Z"}
+{"producer": "catalog", "done": true, "records": 236, "messages": 295}
+{"producer": "catalog", "replay_offset_ms": 235497998583, "align_at": "2019-07-06T02:45:00.000Z", "wall_zero_ms": 1797879098583, "speed": "1", "start": "2019-07-06T02:45:00Z", "end": "2019-07-06T03:45:00Z"}
+{"producer": "catalog", "done": true, "records": 236, "messages": 295}

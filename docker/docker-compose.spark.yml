@@ -1,0 +1,26 @@
+services:
+  spark:
+    build:
+      context: .
+      dockerfile: Dockerfile.spark
+    hostname: spark
+    command: ["tail", "-f", "/dev/null"]
+    ports:
+      - "4040:4040"
+    environment:
+      - SPARK_LOCAL_IP=spark
+    volumes:
+      - ./conf/core-site.xml:/opt/spark/conf/core-site.xml:ro
+      - ../src:/app/src
+      - ../config:/app/config
+      - ../seismohelpers/python:/app/seismohelpers:ro
+      - ../data:/app/data:ro
+      - ../contract:/app/contract:ro
+      - ../fixtures:/app/fixtures:ro
+      - spark-ivy:/opt/spark/ivy-cache
+    depends_on:
+      - kafka
+      - namenode
+
+volumes:
+  spark-ivy: {}
