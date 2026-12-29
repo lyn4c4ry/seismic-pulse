@@ -1,4 +1,4 @@
-"""UC1 Spark 4.0.1 Structured Streaming job (Kappa: live Avro & bounded Parquet).
+﻿"""UC1 Spark 4.0.1 Structured Streaming job (Kappa: live Avro & bounded Parquet).
 
 Reads seis.waveform.chunks (12 partitions, with per-partition heartbeats), runs
 Uc1ChannelEngine per seed_id inside partition-keyed transformWithStateInPandas + RocksDB
