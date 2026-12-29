@@ -1,0 +1,17 @@
+=== S3: predictions_avro (demo_m71_live) ===
+SQL> SELECT model_version, entity_id, ROUND(prediction, 2) AS m_est, alerted FROM predictions_avro WHERE run_id='demo_m71_live' AND model_name='eew_magnitude' ORDER BY event_ms, model_version LIMIT 10;
+
++----------------+------------------------+--------+----------+
+| model_version  |       entity_id        | m_est  | alerted  |
++----------------+------------------------+--------+----------+
+| v1             | cand_4670d82b2e7b5aa3  | 1.97   | false    |
+| v2             | cand_4670d82b2e7b5aa3  | 1.99   | false    |
+| v1             | cand_5e347b4b348cc922  | 4.49   | true     |
+| v2             | cand_5e347b4b348cc922  | 4.36   | true     |
+| v1             | cand_cd125668fff6b9f3  | 4.83   | true     |
+| v2             | cand_cd125668fff6b9f3  | 4.64   | true     |
+| v1             | cand_3e493144ff86d588  | 4.55   | true     |
+| v2             | cand_3e493144ff86d588  | 4.33   | true     |
+| v1             | cand_c7bdcd83d20cff8e  | 4.22   | true     |
+| v2             | cand_c7bdcd83d20cff8e  | 4.09   | true     |
++----------------+------------------------+--------+----------+

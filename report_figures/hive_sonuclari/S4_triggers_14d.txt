@@ -1,0 +1,8 @@
+Connected to: Apache Hive (version 4.0.1)
++--------------+---------+
+|     kind     |    n    |
++--------------+---------+
+| TRIGGER_OFF  | 420560  |
+| TRIGGER_ON   | 420616  |
++--------------+---------+
+2 rows selected (19.308 seconds)

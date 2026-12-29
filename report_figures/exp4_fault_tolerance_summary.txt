@@ -1,0 +1,42 @@
+=== Experiment 4: Fault Tolerance (Real kill -9 + RocksDB Checkpoint Recovery) ===
+Window: 2019-07-06T02:45:00Z -> 2019-07-06T03:45:00Z (M7.1 Ridgecrest hour)
+Mode: live (Spark 4.0.1 Structured Streaming + transformWithStateInPandas + RocksDBStateStoreProvider)
+Code commit: 5d6d4019
+Clean runs: exp4_m71_clean_v2 (UC1, UC2/UC4), exp4_m71_clean_uc3_v2 (UC3)
+Fault-tolerance runs: exp4_m71_ft_v2 (UC1, UC2/UC4), exp4_m71_ft_uc3_v2 (UC3)
+
+--- Kill -9 & Recovery Timestamps (UTC) ---
+1) UC1 (exp4_m71_ft_v2):
+   - Phase 1 committed batches: batch=0, batch=1, batch=2
+   - Real kill -9 sent:        17:45:42Z
+   - Restart from checkpoint:  17:45:44Z (Spark executor ready: 17:45:49Z, RocksDB loaded: 17:45:54Z)
+   - First new output (batch=3, 411 triggers / 207 eew / 320 health): 17:46:04Z
+   - Recovery time (kill -> first new output): 22 s
+   - Remaining batches: batch=3..7
+
+2) UC2/UC4 (exp4_m71_ft_v2):
+   - Phase 1 committed batches: batch=0, batch=1
+   - Real kill -9 sent:        17:47:06Z
+   - Restart from checkpoint:  17:47:08Z (Spark executor ready: 17:47:11Z, RocksDB loaded: 17:47:16Z)
+   - First new output (batch=2, 429 candidates / 88 predictions): 17:47:22Z
+   - Recovery time (kill -> first new output): 16 s
+   - Remaining batches: batch=2..4
+
+3) UC3 (exp4_m71_ft_uc3_v2):
+   - Phase 1 committed batches: batch=0, batch=1
+   - Real kill -9 sent:        17:48:08Z
+   - Restart from checkpoint:  17:48:10Z (Spark executor ready: 17:48:14Z, RocksDB loaded: 17:48:19Z)
+   - First new output (batch=2, 2,380 profiles / 4,760 predictions): 17:48:25Z
+   - Recovery time (kill -> first new output): 17 s
+   - Remaining batches: batch=2..4
+
+--- Hive Reconciliation Verification (Clean vs FT) ---
+- triggers_avro:       3,139 matched | 0 missing | 0 extra | 0 duplicates
+- station_health_avro: 2,360 matched | 0 missing | 0 extra | 0 duplicates
+- candidates_avro:       703 transitions (1,247 rows) matched | 0 missing | 0 extra | 0 duplicates
+- predictions_avro (EEW):   362 matched | 0 missing | 0 extra | 0 duplicates
+- predictions_avro (UC3): 49,280 matched | 0 missing | 0 extra | 0 duplicates
+
+--- Processing Guarantee ---
+- Kafka -> Spark RocksDB state store: exactly-once state recovery via WAL offset log + RocksDB snapshot checkpoints.
+- HDFS foreachBatch sink: at-least-once delivery with deterministic batch/file naming (part-<run_id>-b<batch_id>.avro) + deterministic logical keys, yielding effectively-once (idempotent, 0 loss, 0 duplicate) end-to-end output.

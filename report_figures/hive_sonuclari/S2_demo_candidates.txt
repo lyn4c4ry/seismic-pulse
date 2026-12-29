@@ -1,0 +1,22 @@
+=== S2: candidates_avro (demo_m71_live) ===
+SQL> SELECT candidate_id, state, SIZE(stations) AS n_sta, catalog_event_id, catalog_version FROM candidates_avro WHERE run_id='demo_m71_live' ORDER BY first_trigger_event_ms, n_sta LIMIT 15;
+
++------------------------+---------------------+--------+-------------------+------------------+
+|      candidate_id      |        state        | n_sta  | catalog_event_id  | catalog_version  |
++------------------------+---------------------+--------+-------------------+------------------+
+| cand_4670d82b2e7b5aa3  | PRELIMINARY         | 3      | NULL              | NULL             |
+| cand_4670d82b2e7b5aa3  | DISCARDED           | 3      | NULL              | NULL             |
+| cand_5e347b4b348cc922  | PRELIMINARY         | 3      | NULL              | NULL             |
+| cand_5e347b4b348cc922  | CONFIRMED           | 4      | NULL              | NULL             |
+| cand_5e347b4b348cc922  | MATCHED             | 5      | 38457487          | 1                |
+| cand_5e347b4b348cc922  | CONFIRMED           | 5      | NULL              | NULL             |
+| cand_5e347b4b348cc922  | PENDING_VALIDATION  | 5      | NULL              | NULL             |
+| cand_cd125668fff6b9f3  | PRELIMINARY         | 3      | NULL              | NULL             |
+| cand_cd125668fff6b9f3  | CONFIRMED           | 4      | NULL              | NULL             |
+| cand_cd125668fff6b9f3  | PENDING_VALIDATION  | 5      | NULL              | NULL             |
+| cand_cd125668fff6b9f3  | CONFIRMED           | 5      | NULL              | NULL             |
+| cand_cd125668fff6b9f3  | MATCHED             | 5      | 38457511          | 1                |
+| cand_3e493144ff86d588  | PRELIMINARY         | 3      | NULL              | NULL             |
+| cand_3e493144ff86d588  | DISCARDED           | 3      | NULL              | NULL             |
+| cand_c7bdcd83d20cff8e  | PRELIMINARY         | 3      | NULL              | NULL             |
++------------------------+---------------------+--------+-------------------+------------------+
