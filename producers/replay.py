@@ -7,6 +7,7 @@ pace_until are sent as fast as possible. Start both producers with the same
 --wall-zero to keep the waveform and catalog topics in step.
 replay_offset_ms = wall_zero - align_at (logged once, needed for UC4 lead time)."""
 import json
+import os
 import sys
 import time
 from datetime import datetime, timezone
@@ -25,7 +26,8 @@ def ms_iso(ms):
 
 
 def add_common_args(ap):
-    ap.add_argument("--bootstrap", default="localhost:9092")
+    default_bootstrap = os.environ.get("KAFKA_BOOTSTRAP", "localhost:9092")
+    ap.add_argument("--bootstrap", default=default_bootstrap)
     ap.add_argument("--start", required=True, help="first event time sent (ISO, UTC)")
     ap.add_argument("--end", required=True, help="event time where the replay stops (exclusive)")
     ap.add_argument("--speed", default="max", help="1 | 60 | max (any positive number works)")
@@ -61,21 +63,36 @@ class Sink:
 
     def __init__(self, a, topic, partitions):
         self.topic, self.partitions, self.n = topic, partitions, 0
-        self.f = open(a.out, "w") if a.out else None
+        self.f = open(a.out, "w", encoding="utf-8") if a.out else None
         if not self.f:
             from confluent_kafka import Producer
             from confluent_kafka.admin import AdminClient, NewTopic
-            adm = AdminClient({"bootstrap.servers": a.bootstrap})
-            if topic not in adm.list_topics(timeout=10).topics:
-                fs = adm.create_topics([NewTopic(topic, num_partitions=partitions, replication_factor=1,
-                                                 config={"retention.ms": "-1"})])
-                for f in fs.values():
+
+            bootstrap = a.bootstrap or os.environ.get("KAFKA_BOOTSTRAP", "localhost:9092")
+            adm_conf = {"bootstrap.servers": bootstrap, "socket.timeout.ms": 10000}
+            adm = AdminClient(adm_conf)
+            topics = adm.list_topics(timeout=15).topics
+            if topic not in topics:
+                fs = adm.create_topics([
+                    NewTopic(
+                        topic,
+                        num_partitions=partitions,
+                        replication_factor=1,
+                        config={"retention.ms": "-1"},
+                    )
+                ])
+                for fut in fs.values():
                     try:
-                        f.result()
-                    except Exception as e:  # already exists
+                        fut.result()
+                    except Exception as e:
                         print(e, file=sys.stderr)
-            self.p = Producer({"bootstrap.servers": a.bootstrap, "linger.ms": 20, "compression.type": "lz4",
-                               "enable.idempotence": True, "message.max.bytes": 2000000})
+            self.p = Producer({
+                "bootstrap.servers": bootstrap,
+                "linger.ms": 20,
+                "compression.type": "lz4",
+                "enable.idempotence": True,
+                "message.max.bytes": 2000000,
+            })
 
     def send(self, key, value, ts_ms, partition=None):
         self.n += 1
@@ -85,9 +102,11 @@ class Sink:
         kw = {"timestamp": ts_ms}
         if partition is not None:
             kw["partition"] = partition
+        payload = json.dumps(value).encode("utf-8")
+        key_bytes = key.encode("utf-8") if key else None
         while True:
             try:
-                self.p.produce(self.topic, key=key.encode() if key else None, value=json.dumps(value).encode(), **kw)
+                self.p.produce(self.topic, key=key_bytes, value=payload, **kw)
                 break
             except BufferError:
                 self.p.poll(0.5)
@@ -106,6 +125,9 @@ class Sink:
 
 
 def log_once(a, record):
-    with open(a.log, "a") as f:
+    log_dir = os.path.dirname(os.path.abspath(a.log))
+    if log_dir:
+        os.makedirs(log_dir, exist_ok=True)
+    with open(a.log, "a", encoding="utf-8") as f:
         f.write(json.dumps(record) + "\n")
-    print(json.dumps(record), file=sys.stderr)
+    print(json.dumps(record), file=sys.stderr, flush=True)
