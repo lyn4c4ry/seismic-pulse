@@ -53,7 +53,7 @@ Kaynak: birinci bağımsız denetim, 29 Aralık 2026 (kod `5d6d4019`, 29 Aralık
 
 ## Koşularda dikkat edilecekler
 
-20. **Deney 4:** UC1 ve UC2 aynı anda, M7.1 saati, `--speed 1` (yaklaşık 1 saat), yeni run_id (`exp4_m71_ft_r2`), `--compact-on-stop` verilmeden. UC2 aday yazmaya başlayınca ikisi de `kill -9` ile öldürülür, saat not edilir, aynı run_id ve checkpoint ile yeniden başlatılır. Eski koşuda UC2'nin öldürüldüğüne dair iz yok (2x). Sonuç `exp4_m71_clean` ile karşılaştırılır.
+20. **Deney 4:** UC1 ve UC2 aynı anda, M7.1 saati, `--speed 1` (yaklaşık 1 saat), yeni run_id (`exp4_m71_ft_r2`), `--compact-on-stop` verilmeden. UC2 aday yazmaya başlayınca ikisi de `kill -9` ile öldürülür, saat not edilir, aynı run_id ve checkpoint ile yeniden başlatılır. Eski koşuda UC2'nin öldürüldüğüne dair iz yok (2x). **Düzeltme:** sonuç `exp4_m71_clean` ile değil, `exp5b_m71_s1` ile karşılaştırılır. `exp4_m71_clean` daha geniş katalog aralığı kullandığı için son durumlar zaten farklı çıkar. Katalog üreticisi de `--speed 1` ile, `exp5b_m71_s1`'deki aralıkla (2019-07-06 02:45–03:45), aynı `--wall-zero` ve yeni topic'lerle çalışmalı.
 21. **Deney 2:** jitter 5, L = 1 s koşusu yeni run_id ile tekrarlanır. Sonunda `/seismic/bounded/late_chunks_avro` oluşmalı.
 22. **Deney 5a:** en son, gece, tek başına, 14 günün tamamı, 2 ve 1 çekirdek.
 23. **Yarıda kesilen bounded koşu aynı run_id ile tekrar başlatılmaz.** Dosya birleştirme koşu sonunda kendiliğinden çalışıyor (2x) ve o sırada kesilirse veri kaybolabilir.
