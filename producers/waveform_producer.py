@@ -29,7 +29,6 @@ from replay import Pacer, Sink, add_common_args, iso_ms, log_once, ms_iso  # noq
 S3 = "https://scedc-pds.s3.us-west-2.amazonaws.com"
 TOPIC, PARTITIONS = "seis.waveform.chunks", 12
 HOUR = 3_600_000
-DAY = 86_400_000
 
 
 def fetch(key, a):
@@ -71,7 +70,9 @@ def main():
     a.rng = random.Random(a.seed)
     t0, t1 = iso_ms(a.start), iso_ms(a.end)
     assert t0 % 2000 == 0 and t1 % 2000 == 0, "start and end must be on the 2 s grid"
-    stations = list(csv.DictReader(open(os.path.join(a.assets, "stations.csv"))))
+
+    with open(os.path.join(a.assets, "stations.csv"), encoding="utf-8") as f:
+        stations = list(csv.DictReader(f))
     if a.stations == "dev":
         sel = {s["seed_id"] for s in stations if s["dev_tier"] == "yes"}
     elif a.stations == "all":
@@ -79,13 +80,28 @@ def main():
     else:
         codes = set(a.stations.split(","))
         sel = {s["seed_id"] for s in stations if s["station"] in codes}
-    manifest = [r for r in csv.DictReader(open(os.path.join(a.assets, "manifest.csv")))
-                if r["seed_id"] in sel and r["status"] != "missing"]
+
+    with open(os.path.join(a.assets, "manifest.csv"), encoding="utf-8") as f:
+        manifest = [
+            r for r in csv.DictReader(f)
+            if r["seed_id"] in sel and r["status"] != "missing"
+        ]
+
     pacer, sink = Pacer(a), Sink(a, TOPIC, PARTITIONS)
-    log_once(a, {"producer": "waveform", "replay_offset_ms": pacer.offset_ms, "align_at": ms_iso(pacer.align),
-                 "wall_zero_ms": pacer.wall_zero, "speed": a.speed, "jitter_s": a.jitter, "seed": a.seed,
-                 "stations": sorted(sel), "start": a.start, "end": a.end})
-    pending, seq = [], 0  # heap of (send_event_ms, start, seed, seq, chunk)
+    log_once(a, {
+        "producer": "waveform",
+        "replay_offset_ms": pacer.offset_ms,
+        "align_at": ms_iso(pacer.align),
+        "wall_zero_ms": pacer.wall_zero,
+        "speed": a.speed,
+        "jitter_s": a.jitter,
+        "seed": a.seed,
+        "stations": sorted(sel),
+        "start": a.start,
+        "end": a.end,
+    })
+
+    pending, seq = [], 0
     next_hb = t0 + 1000
     chunks = 0
     h = t0 - t0 % HOUR
@@ -94,9 +110,9 @@ def main():
         rows = [r for r in manifest if r["date"] == day]
         for x in hour_chunks(rows, h, a):
             if t0 <= x[1] < t1:
-                heapq.heappush(pending, (x[0], x[1], x[2], seq, x[3])); seq += 1
+                heapq.heappush(pending, (x[0], x[1], x[2], seq, x[3]))
+                seq += 1
         horizon = min(h + HOUR, t1)
-        # everything due before the next hour's earliest possible send time (its first chunk end)
         while pending and pending[0][0] <= horizon:
             due, _, seed, _, c = heapq.heappop(pending)
             while next_hb <= due:
@@ -107,6 +123,7 @@ def main():
             sink.send(seed, c, c["start_event_ms"])
             chunks += 1
         h += HOUR
+
     while pending:
         due, _, seed, _, c = heapq.heappop(pending)
         while next_hb <= due:
@@ -116,10 +133,12 @@ def main():
         pacer.wait(due)
         sink.send(seed, c, c["start_event_ms"])
         chunks += 1
+
     while next_hb <= t1:
         pacer.wait(next_hb)
         sink.heartbeat(next_hb)
         next_hb += 1000
+
     sink.close()
     log_once(a, {"producer": "waveform", "done": True, "chunks": chunks, "messages": sink.n})
 

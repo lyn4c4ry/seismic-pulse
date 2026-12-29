@@ -1,4 +1,4 @@
-"""UC1 Spark 4.0.1 Structured Streaming job (Kappa: live Avro & bounded Parquet).
+﻿"""UC1 Spark 4.0.1 Structured Streaming job (Kappa: live Avro & bounded Parquet).
 
 Reads seis.waveform.chunks (with heartbeats), runs Uc1ChannelEngine per seed_id
 via transformWithStateInPandas + RocksDB, and writes:
@@ -326,7 +326,7 @@ def build_uc1_stream(
         )
         .filter(F.col("wm_event_ms").isNotNull())
         .withColumn("event_time", F.to_timestamp(F.col("wm_event_ms") / 1000.0))
-        .withWatermark("event_time", "0 seconds")
+        .withWatermark("event_time", "30 minutes")
         .filter(F.col("seed_id").isNotNull() & F.col("samples").isNotNull())
         .select("seed_id", "kafka_offset", "start_event_ms", "sampling_rate", "samples", "event_time")
     )
