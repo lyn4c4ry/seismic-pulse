@@ -1,4 +1,5 @@
-=== Deney 5A: 14-Day Scaling (12 partitions, 59,301,449 msgs) ===
->>> exp5_14d_p4 | cores=4 | shuffle=12 | wall_s=2715.01 | throughput=21842.1 msg/s | bitti=14:32:19 <<<
->>> exp5_14d_p2 | cores=2 | shuffle=12 | wall_s=4192.15 | throughput=14145.8 msg/s | bitti=15:42:11 <<<
->>> exp5_14d_p1 | cores=1 | shuffle=12 | wall_s=7430.38 | throughput=7980.9 msg/s | bitti=17:46:02 <<<
+=== Deney 5A (Yeni Sifir-Kayipli UC1): 14-Day Scaling (12 partitions, 59,301,449 msgs, 44,786,249 chunks) ===
+Sabit parametreler: --mode bounded --driver-memory 2g --max-offsets-per-trigger 350000 --shuffle-partitions 12 --rules-config rules_v1.json
+>>> exp1_14d_bounded | cores=4 | shuffle=12 | maxOffsets=350000 | mem=2g | wall_s=3546.00 | throughput=16723.5 msg/s | start=2026-12-29T13:23:43Z | end=2026-12-29T14:22:49Z | chunks=44783985 | dups=14 | chunks_plus_dups=44783999 | too_late=0 | health_rows=798162 | gap_s=587738.81 | triggers=841176 <<<
+>>> exp5_14d_p2_v2   | cores=2 | shuffle=12 | maxOffsets=350000 | mem=2g | wall_s=5314.52 | throughput=11158.4 msg/s | start=2026-12-29T16:48:41Z | end=2026-12-29T18:17:15Z | chunks=44783985 | dups=14 | chunks_plus_dups=44783999 | too_late=0 | health_rows=798162 | gap_s=587738.81 | triggers=841176 <<<
+>>> exp5_14d_p1_v2   | cores=1 | shuffle=12 | maxOffsets=350000 | mem=2g | wall_s=8764.16 | throughput=6766.4 msg/s  | start=2026-12-29T18:17:37Z | end=2026-12-29T20:43:41Z | chunks=44783985 | dups=14 | chunks_plus_dups=44783999 | too_late=0 | health_rows=798162 | gap_s=587738.81 | triggers=841176 <<<
