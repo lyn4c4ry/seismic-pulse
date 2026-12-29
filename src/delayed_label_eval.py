@@ -1,12 +1,12 @@
 """Section 4.5 Shared ML Platform: delayed-label join & revision-aware evaluation.
 
 Implements one shared mechanism across BOTH models (`forecast_m3_7d` and `eew_magnitude`):
-  1. Materializes shared `labels` table (/seismic/bounded/labels/, partitioned by model_name):
-     - UC3 (`forecast_m3_7d`): 1.0 if final M>=3 in (t, t+7d] else 0.0 once mature at
+1. Materializes shared `labels` table (/seismic/bounded/labels/, partitioned by model_name):
+  - UC3 (`forecast_m3_7d`): 1.0 if final M>=3 in (t, t+7d] else 0.0 once mature at
        label_cutoff = t + 14 days; strictly `PENDING_LABEL` (label_value=NULL, NEVER 0) before that.
-     - UC4 (`eew_magnitude`): tracks catalog revisions (v1 PRELIMINARY -> v2/final REVISED)
+- UC4 (`eew_magnitude`): tracks catalog revisions (v1 PRELIMINARY -> v2/final REVISED)
        for matched candidates; `DISCARDED` / `PENDING_LABEL` handled explicitly.
-  2. Executes ONE shared delayed-label join (`predictions` JOIN `labels`) writing the shared
+2. Executes ONE shared delayed-label join (`predictions` JOIN `labels`) writing the shared
      `evaluation` table (/seismic/bounded/evaluation/, partitioned by model_name), evaluating
      each prediction when its label arrives and re-evaluating (new eval_version) whenever a
      catalog revision changes the label.
@@ -96,7 +96,11 @@ def build_uc3_labels(
 ) -> List[tuple]:
     """Build UC3 labels: MATURE (0.0/1.0) once as_of_ms >= t + 14d, else PENDING_LABEL (NULL)."""
     keys = (
-        preds_df.filter((F.col("model_name") == "forecast_m3_7d") & (~F.col("is_warmup")))
+        preds_df.filter(
+            (F.col("model_name") == "forecast_m3_7d")
+            & (~F.col("is_warmup"))
+            & (F.col("event_ms") <= F.lit(as_of_ms))
+        )
         .select("entity_id", "event_ms")
         .distinct()
         .collect()
@@ -131,7 +135,10 @@ def build_uc4_labels(
 ) -> List[tuple]:
     """Build UC4 labels from candidate->catalog matches at as_of_ms (versioned for revisions)."""
     keys = (
-        preds_df.filter(F.col("model_name") == "eew_magnitude")
+        preds_df.filter(
+            (F.col("model_name") == "eew_magnitude")
+            & (F.col("event_ms") <= F.lit(as_of_ms))
+        )
         .select("entity_id", "event_ms")
         .distinct()
         .collect()
@@ -150,7 +157,8 @@ def build_uc4_labels(
             "REVISED": 5,
             "DISCARDED": 6,
         }
-        for c in cands_df.select("candidate_id", "state", "catalog_event_id", "catalog_version").collect():
+        filtered_cands = cands_df.filter(F.col("first_trigger_event_ms") <= F.lit(as_of_ms))
+        for c in filtered_cands.select("candidate_id", "state", "catalog_event_id", "catalog_version").collect():
             cid = str(c["candidate_id"])
             st = str(c["state"])
             ver = int(c["catalog_version"]) if c["catalog_version"] is not None else 0
@@ -162,13 +170,19 @@ def build_uc4_labels(
     for r in keys:
         cid = str(r["entity_id"])
         t = int(r["event_ms"])
+        if t > as_of_ms:
+            continue
         info = cand_best.get(cid)
         if info is None:
             rows.append((run_id, "eew_magnitude", cid, t, "PENDING_LABEL", None, 0, None, None, as_of_ms, now_ms))
             continue
         _, st, eid = info
         if st == "DISCARDED":
-            rows.append((run_id, "eew_magnitude", cid, t, "DISCARDED", None, 0, None, None, as_of_ms, now_ms))
+            # Only finalize DISCARDED once validation window (120s) has elapsed as of as_of_ms
+            if as_of_ms >= t + 120_000:
+                rows.append((run_id, "eew_magnitude", cid, t, "DISCARDED", None, 0, t + 120_000, None, as_of_ms, now_ms))
+            else:
+                rows.append((run_id, "eew_magnitude", cid, t, "PENDING_LABEL", None, 0, t + 120_000, None, as_of_ms, now_ms))
         elif eid is not None and eid in catalog:
             ev = catalog[eid]
             ver = int(ev["version"])
@@ -186,10 +200,10 @@ def build_uc4_labels(
                 as_of_ms,
                 now_ms,
             ))
-        elif st == "UNMATCHED":
-            rows.append((run_id, "eew_magnitude", cid, t, "UNMATCHED", None, 0, None, None, as_of_ms, now_ms))
+        elif st == "UNMATCHED" and as_of_ms >= t + DAY_MS:
+            rows.append((run_id, "eew_magnitude", cid, t, "UNMATCHED", None, 0, t + DAY_MS, None, as_of_ms, now_ms))
         else:
-            rows.append((run_id, "eew_magnitude", cid, t, "PENDING_LABEL", None, 0, None, None, as_of_ms, now_ms))
+            rows.append((run_id, "eew_magnitude", cid, t, "PENDING_LABEL", None, 0, t + DAY_MS, None, as_of_ms, now_ms))
     return rows
 
 
@@ -281,13 +295,13 @@ def main() -> None:
                 F.abs(F.col("p.prediction") - F.col("l.label_value")),
             ).alias("abs_error"),
             F.when(
-                F.col("p.model_name") == "eew_magnitude",
+                (F.col("p.model_name") == "eew_magnitude"),
                 F.coalesce(F.col("p.alerted"), F.lit(False))
                 & (F.col("l.label_value") >= F.lit(4.0))
                 & (F.col("l.label_status") != F.lit("DISCARDED")),
             ).alias("is_hit"),
             F.when(
-                F.col("p.model_name") == "eew_magnitude",
+                (F.col("p.model_name") == "eew_magnitude"),
                 F.coalesce(F.col("p.alerted"), F.lit(False))
                 & (F.col("l.label_value").isNull() | (F.col("l.label_value") < F.lit(4.0)) | (F.col("l.label_status") == F.lit("DISCARDED"))),
             ).alias("is_false_alarm"),
