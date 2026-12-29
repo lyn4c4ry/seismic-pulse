@@ -1,7 +1,9 @@
 """UC1 Spark 4.0.1 Structured Streaming job (Kappa: live Avro & bounded Parquet).
 
-Reads seis.waveform.chunks (with heartbeats), runs Uc1ChannelEngine per seed_id
-via transformWithStateInPandas + RocksDB, and writes:
+Reads seis.waveform.chunks (12 partitions, with per-partition heartbeats), runs
+Uc1ChannelEngine per seed_id inside partition-keyed transformWithStateInPandas + RocksDB
+(timeMode="None" + partition-local heartbeats so Spark's global MAX watermark NEVER
+silently drops lagging partitions across multi-day station outages or --jitter), and writes:
   - triggers_avro       (partitioned by rule_version, dt)
   - station_health_avro (partitioned by dt)
   - late_chunks_avro    (side-output for too-late chunks, partitioned by dt)
@@ -10,9 +12,9 @@ via transformWithStateInPandas + RocksDB, and writes:
 from __future__ import annotations
 
 import argparse
+import base64
 import csv
 import json
-import base64
 import pickle
 import time
 import zlib
@@ -22,7 +24,7 @@ import pandas as pd
 from pyspark.sql import DataFrame, SparkSession, functions as F, types as T
 from pyspark.sql.streaming import StatefulProcessor, StatefulProcessorHandle
 
-from io_utils import atomic_write_batch
+from io_utils import atomic_write_batch, compact_run_partition_files
 from uc1_core import Uc1ChannelEngine
 
 OUTPUT_SCHEMA = T.StructType([
@@ -58,7 +60,6 @@ STATE_CHUNK_BYTES = 16384
 
 META_SCHEMA = T.StructType([
     T.StructField("n_chunks", T.IntegerType(), False),
-    T.StructField("active_timer_ms", T.LongType(), False),
 ])
 CHUNK_KEY_SCHEMA = T.StructType([T.StructField("idx", T.IntegerType(), False)])
 CHUNK_VAL_SCHEMA = T.StructType([T.StructField("data", T.StringType(), False)])
@@ -153,7 +154,15 @@ def _build_output_pdf(
     return pdf
 
 
-class Uc1StatefulProcessor(StatefulProcessor):
+class Uc1PartitionStatefulProcessor(StatefulProcessor):
+    """Per-Kafka-partition stateful UC1 processor with partition-local event-time heartbeats.
+
+    Holds a small dict {seed_id -> Uc1ChannelEngine} for the 1..6 stations hashed to each
+    Kafka partition. Because every partition carries its own 1-second heartbeats in exact
+    kafka_offset order, quiet stations flush promptly while lagging partitions can NEVER be
+    silently dropped by Spark's single global MAX watermark.
+    """
+
     def __init__(
         self,
         run_id: str,
@@ -176,39 +185,35 @@ class Uc1StatefulProcessor(StatefulProcessor):
 
     def init(self, handle: StatefulProcessorHandle) -> None:
         self.handle = handle
-        self.meta = handle.getValueState("uc1_meta", META_SCHEMA)
-        self.chunks = handle.getMapState("uc1_chunks", CHUNK_KEY_SCHEMA, CHUNK_VAL_SCHEMA)
+        self.meta = handle.getValueState("uc1_part_meta", META_SCHEMA)
+        self.chunks = handle.getMapState("uc1_part_chunks", CHUNK_KEY_SCHEMA, CHUNK_VAL_SCHEMA)
 
-    def _load(self, seed_id: str) -> tuple[Uc1ChannelEngine, int]:
+    def _get_or_create_engine(self, engines: Dict[str, Uc1ChannelEngine], seed_id: str) -> Uc1ChannelEngine:
+        eng = engines.get(seed_id)
+        if eng is None:
+            eng = Uc1ChannelEngine(
+                seed_id=seed_id,
+                sensitivity=self.sensitivities.get(seed_id, 1.0),
+                lateness_ms=self.lateness_ms,
+                on_threshold=self.on_threshold,
+                off_threshold=self.off_threshold,
+                gap_reset_ms=self.gap_reset_ms,
+                eew_window_s=self.eew_window_s,
+                run_id=self.run_id,
+                replay_offset_ms=self.replay_offset_ms,
+            )
+            engines[seed_id] = eng
+        return eng
+
+    def _load(self) -> Dict[str, Uc1ChannelEngine]:
         if self.meta.exists():
-            n_chunks, active_timer = self.meta.get()
+            (n_chunks,) = self.meta.get()
             b64 = "".join(str(self.chunks.getValue((i,))[0]) for i in range(int(n_chunks)))
-            return pickle.loads(zlib.decompress(base64.b64decode(b64))), int(active_timer)
-        sens = self.sensitivities.get(seed_id, 1.0)
-        eng = Uc1ChannelEngine(
-            seed_id=seed_id,
-            sensitivity=sens,
-            lateness_ms=self.lateness_ms,
-            on_threshold=self.on_threshold,
-            off_threshold=self.off_threshold,
-            gap_reset_ms=self.gap_reset_ms,
-            eew_window_s=self.eew_window_s,
-            run_id=self.run_id,
-            replay_offset_ms=self.replay_offset_ms,
-        )
-        return eng, -1
+            return pickle.loads(zlib.decompress(base64.b64decode(b64)))
+        return {}
 
-    def _save_and_schedule(self, eng: Uc1ChannelEngine, active_timer: int, wm_ms: int) -> None:
-        nxt = eng.next_timer_ms()
-        if nxt is not None and nxt <= wm_ms:
-            nxt = wm_ms + 1
-        if active_timer != -1 and active_timer != nxt:
-            self.handle.deleteTimer(active_timer)
-            active_timer = -1
-        if nxt is not None and nxt != active_timer:
-            self.handle.registerTimer(int(nxt))
-            active_timer = int(nxt)
-        raw = zlib.compress(pickle.dumps(eng, protocol=pickle.HIGHEST_PROTOCOL), level=1)
+    def _save(self, engines: Dict[str, Uc1ChannelEngine]) -> None:
+        raw = zlib.compress(pickle.dumps(engines, protocol=pickle.HIGHEST_PROTOCOL), level=1)
         b64 = base64.b64encode(raw).decode("ascii")
         n_new = max(1, (len(b64) + STATE_CHUNK_BYTES - 1) // STATE_CHUNK_BYTES)
         n_old = int(self.meta.get()[0]) if self.meta.exists() else 0
@@ -216,64 +221,62 @@ class Uc1StatefulProcessor(StatefulProcessor):
             self.chunks.updateValue((i,), (b64[i * STATE_CHUNK_BYTES : (i + 1) * STATE_CHUNK_BYTES],))
         for i in range(n_new, n_old):
             self.chunks.removeKey((i,))
-        self.meta.update((n_new, int(active_timer)))
+        self.meta.update((n_new,))
 
     def handleInputRows(self, key, rows: Iterator[pd.DataFrame], timerValues) -> Iterator[pd.DataFrame]:
-        seed_id = key[0]
-        eng, active_timer = self._load(seed_id)
+        engines = self._load()
         now_ms = int(time.time() * 1000)
 
         incoming = []
         for pdf in rows:
-            for offset, start_ms, fs, samples in zip(
+            for offset, is_hb, msg_ms, seed_id, fs, samples in zip(
                 pdf["kafka_offset"].tolist(),
-                pdf["start_event_ms"].tolist(),
+                pdf["is_heartbeat"].tolist(),
+                pdf["msg_event_ms"].tolist(),
+                pdf["seed_id"].tolist(),
                 pdf["sampling_rate"].tolist(),
                 pdf["samples"].tolist(),
             ):
-                incoming.append((int(offset), int(start_ms), float(fs), samples))
+                incoming.append((int(offset), bool(is_hb), int(msg_ms), seed_id, float(fs), samples))
         incoming.sort(key=lambda x: x[0])
 
         all_trigs: List[dict] = []
         all_health: List[dict] = []
-        for _, start_ms, fs, samples in incoming:
-            chunk = {
-                "seed_id": seed_id,
-                "start_event_ms": start_ms,
-                "sampling_rate": fs,
-                "samples": samples.tolist() if hasattr(samples, "tolist") else list(samples),
-            }
-            tr, hl = eng.process_chunk_arrival(chunk, arrival_wall_ms=now_ms, emitted_wall_ms=now_ms)
-            all_trigs.extend(tr)
-            all_health.extend(hl)
+        for _, is_hb, msg_ms, seed_id, fs, samples in incoming:
+            if is_hb:
+                for eng in engines.values():
+                    tr, hl = eng.process_heartbeat(msg_ms, emitted_wall_ms=now_ms)
+                    if tr:
+                        all_trigs.extend(tr)
+                    if hl:
+                        all_health.extend(hl)
+            elif seed_id is not None and samples is not None:
+                eng = self._get_or_create_engine(engines, str(seed_id))
+                chunk = {
+                    "seed_id": str(seed_id),
+                    "start_event_ms": msg_ms,
+                    "sampling_rate": fs,
+                    "samples": samples.tolist() if hasattr(samples, "tolist") else list(samples),
+                }
+                tr, hl = eng.process_chunk_arrival(chunk, arrival_wall_ms=now_ms, emitted_wall_ms=now_ms)
+                if tr:
+                    all_trigs.extend(tr)
+                if hl:
+                    all_health.extend(hl)
 
-        all_late = eng.drain_late_chunks()
-        all_eew = eng.drain_eew_features()
+        all_late: List[dict] = []
+        all_eew: List[dict] = []
+        for eng in engines.values():
+            lc = eng.drain_late_chunks()
+            if lc:
+                all_late.extend(lc)
+            ef = eng.drain_eew_features()
+            if ef:
+                all_eew.extend(ef)
 
-        wm_ms = int(timerValues.getCurrentWatermarkInMs())
-        self._save_and_schedule(eng, active_timer, wm_ms)
+        self._save(engines)
         if all_trigs or all_health or all_late or all_eew:
             yield _build_output_pdf(all_trigs, all_health, all_late, all_eew)
-
-    def handleExpiredTimer(self, key, timerValues, expiredTimerInfo) -> Iterator[pd.DataFrame]:
-        seed_id = key[0]
-        if not self.meta.exists():
-            return
-        eng, active_timer = self._load(seed_id)
-        expiry_ms = int(expiredTimerInfo.getExpiryTimeInMs())
-        wm_ms = int(timerValues.getCurrentWatermarkInMs())
-        now_ms = int(time.time() * 1000)
-
-        if active_timer == expiry_ms:
-            active_timer = -1
-
-        tr, hl = eng.process_heartbeat(max(expiry_ms, wm_ms), emitted_wall_ms=now_ms)
-        all_late = eng.drain_late_chunks()
-        all_eew = eng.drain_eew_features()
-
-        self._save_and_schedule(eng, active_timer, wm_ms)
-        if tr or hl or all_late or all_eew:
-            yield _build_output_pdf(tr, hl, all_late, all_eew)
 
     def close(self) -> None:
         pass
@@ -305,33 +308,26 @@ def build_uc1_stream(
 
     parsed = (
         raw.select(
-            F.col("offset").alias("kafka_offset"),
+            F.col("partition").cast("int").alias("kafka_partition"),
+            F.col("offset").cast("long").alias("kafka_offset"),
             F.from_json(F.col("value").cast("string"), payload_schema).alias("j"),
         )
         .select(
+            F.col("kafka_partition"),
             F.col("kafka_offset"),
+            (F.coalesce(F.col("j.type"), F.lit("")) == F.lit("heartbeat")).alias("is_heartbeat"),
+            F.coalesce(F.col("j.start_event_ms"), F.col("j.event_ms")).alias("msg_event_ms"),
             F.col("j.seed_id").alias("seed_id"),
-            F.col("j.start_event_ms").alias("start_event_ms"),
             F.coalesce(F.col("j.sampling_rate"), F.lit(100.0)).alias("sampling_rate"),
             F.col("j.samples").alias("samples"),
-            F.when(
-                F.col("j.start_event_ms").isNotNull(),
-                F.col("j.start_event_ms")
-                + F.round(
-                    F.size(F.col("j.samples")) * F.lit(1000.0) / F.coalesce(F.col("j.sampling_rate"), F.lit(100.0))
-                ).cast("long"),
-            )
-            .otherwise(F.col("j.event_ms"))
-            .alias("wm_event_ms"),
         )
-        .filter(F.col("wm_event_ms").isNotNull())
-        .withColumn("event_time", F.to_timestamp(F.col("wm_event_ms") / 1000.0))
-        .withWatermark("event_time", "0 seconds")
-        .filter(F.col("seed_id").isNotNull() & F.col("samples").isNotNull())
-        .select("seed_id", "kafka_offset", "start_event_ms", "sampling_rate", "samples", "event_time")
+        .filter(
+            F.col("msg_event_ms").isNotNull()
+            & (F.col("is_heartbeat") | (F.col("seed_id").isNotNull() & F.col("samples").isNotNull()))
+        )
     )
 
-    processor = Uc1StatefulProcessor(
+    processor = Uc1PartitionStatefulProcessor(
         run_id=args.run_id,
         sensitivities=sensitivities,
         lateness_ms=uc1_cfg["allowed_lateness_ms"],
@@ -342,11 +338,11 @@ def build_uc1_stream(
         replay_offset_ms=args.replay_offset_ms,
     )
 
-    return parsed.groupBy("seed_id").transformWithStateInPandas(
+    return parsed.groupBy("kafka_partition").transformWithStateInPandas(
         statefulProcessor=processor,
         outputStructType=OUTPUT_SCHEMA,
         outputMode="Append",
-        timeMode="EventTime",
+        timeMode="None",
     )
 
 
@@ -363,10 +359,13 @@ def main():
     ap.add_argument("--bootstrap", default="kafka:19092")
     ap.add_argument("--topic", default="seis.waveform.chunks")
     ap.add_argument("--starting-offsets", default="earliest")
-    ap.add_argument("--max-offsets-per-trigger", type=int, default=20000)
-    ap.add_argument("--shuffle-partitions", type=int, default=4)
+    ap.add_argument("--max-offsets-per-trigger", type=int, default=200000)
+    ap.add_argument("--shuffle-partitions", type=int, default=12)
+    ap.add_argument("--trigger-interval", default="2 seconds", help="Live micro-batch trigger interval (e.g. '2 seconds' or '15 seconds')")
+    ap.add_argument("--compact-on-stop", action="store_true", help="Compact tiny files per partition on clean shutdown (auto-enabled in bounded mode)")
     ap.add_argument("--stations-csv", default="/app/data/stations.csv")
     ap.add_argument("--live-timeout-sec", type=int, default=0, help="0 = run until stopped")
+    ap.add_argument("--stop-after-idle-sec", type=int, default=0, help="Stop live query cleanly after N idle seconds post-data")
     ap.add_argument("--triggers-topic", default="", help="Optional Kafka topic for TRIGGER_ON & EEW_FEATURE")
     args = ap.parse_args()
 
@@ -523,8 +522,26 @@ def main():
 
     writer = stream_df.writeStream.foreachBatch(write_batch).option("checkpointLocation", ckpt)
     if is_live:
-        q = writer.trigger(processingTime="2 seconds").start()
-        if args.live_timeout_sec > 0:
+        q = writer.trigger(processingTime=args.trigger_interval).start()
+        if args.stop_after_idle_sec > 0:
+            saw_data = False
+            idle_since = None
+            while q.isActive:
+                lp = q.lastProgress
+                if lp is not None:
+                    n_in = int(lp.get("numInputRows", 0))
+                    if n_in > 0:
+                        saw_data = True
+                        idle_since = None
+                    elif saw_data:
+                        if idle_since is None:
+                            idle_since = time.time()
+                        elif time.time() - idle_since >= args.stop_after_idle_sec:
+                            print(f"[UC1 {args.run_id}] Idle for {args.stop_after_idle_sec}s after data; stopping cleanly.", flush=True)
+                            q.stop()
+                            break
+                time.sleep(3)
+        elif args.live_timeout_sec > 0:
             q.awaitTermination(args.live_timeout_sec)
             q.stop()
         else:
@@ -532,6 +549,11 @@ def main():
     else:
         q = writer.trigger(availableNow=True).start()
         q.awaitTermination()
+
+    if (not is_live) or args.compact_on_stop:
+        compact_run_partition_files(spark, triggers_path, fmt, args.run_id, "triggers")
+        compact_run_partition_files(spark, health_path, fmt, args.run_id, "health")
+        compact_run_partition_files(spark, late_path, fmt, args.run_id, "late_chunks")
 
     print(
         f"[UC1 {args.run_id}] DONE mode={args.mode} total_triggers={totals['triggers']} "

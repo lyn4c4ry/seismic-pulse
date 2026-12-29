@@ -10,8 +10,10 @@ def dist_km(lat1, lon1, lat2, lon2):
     return 2 * r * math.asin(math.sqrt(a))
 
 def iso_ms(s):
-    d = datetime.fromisoformat(s.replace("Z", "+00:00"))
-    return int(d.replace(tzinfo=timezone.utc).timestamp() * 1000)
+    d = datetime.fromisoformat(s.strip().replace("Z", "+00:00"))
+    if d.tzinfo is None:
+        d = d.replace(tzinfo=timezone.utc)
+    return int(d.astimezone(timezone.utc).timestamp() * 1000)
 
 cities = list(csv.DictReader(open("data/cities.csv", encoding="utf-8")))
 catalog = {}

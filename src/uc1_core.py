@@ -272,10 +272,14 @@ class Uc1ChannelEngine:
             self.seen = {ts for ts in self.seen if ts >= cutoff}
 
         # Emit completed minute health rows once limit_ms passed minute_end + lateness_ms
+        # and no buffered chunk belonging to that minute (e.g. a :59.998 chunk ending at :00.008)
+        # is still waiting in self.buf.
         health_out: List[dict] = []
+        min_buf_ms = min(self.buf.keys()) if self.buf else None
         closed_mins = sorted(
             m for m in self.health.keys()
             if m + MINUTE_MS + self.lateness_ms <= limit_ms
+            and (min_buf_ms is None or m + MINUTE_MS <= min_buf_ms)
         )
         for m in closed_mins:
             hb = self.health.pop(m)
@@ -288,6 +292,8 @@ class Uc1ChannelEngine:
         event_ms = int(event_ms)
         if event_ms > self.wm:
             self.wm = event_ms
+        if not self.buf and not self.health:
+            return [], []
         return self.release(self.wm, emitted_wall_ms)
 
     def process_chunk_arrival(

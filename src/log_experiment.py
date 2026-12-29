@@ -28,7 +28,10 @@ SCHEMA = T.StructType([
 def parse_ts(s: str) -> datetime:
     if not s or s == "now":
         return datetime.now(timezone.utc)
-    return datetime.fromisoformat(s.replace("Z", "+00:00"))
+    d = datetime.fromisoformat(s.strip().replace("Z", "+00:00"))
+    if d.tzinfo is None:
+        d = d.replace(tzinfo=timezone.utc)
+    return d.astimezone(timezone.utc)
 
 
 def git_commit() -> str:

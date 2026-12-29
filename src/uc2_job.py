@@ -13,15 +13,16 @@ import csv
 import json
 import os
 import pickle
+import time
 import zlib
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Dict, Iterator, List, Tuple
 
 import pandas as pd
 from pyspark.sql import DataFrame, SparkSession, functions as F, types as T
 from pyspark.sql.streaming import StatefulProcessor, StatefulProcessorHandle
 
-from io_utils import atomic_write_batch
+from io_utils import atomic_write_batch, compact_run_partition_files
 from ml_platform import load_model
 from uc2_core import Uc2AssociatorEngine
 
@@ -58,7 +59,10 @@ OUT_COLS = [f.name for f in OUTPUT_SCHEMA.fields]
 
 
 def iso_ms(s: str) -> int:
-    return int(datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp() * 1000)
+    d = datetime.fromisoformat(s.strip().replace("Z", "+00:00"))
+    if d.tzinfo is None:
+        d = d.replace(tzinfo=timezone.utc)
+    return int(d.timestamp() * 1000)
 
 
 def load_stations(stations_csv: str) -> Dict[str, Tuple[float, float]]:
@@ -235,7 +239,10 @@ def main():
     ap.add_argument("--max-offsets-per-trigger", type=int, default=5000000)
     ap.add_argument("--stations-csv", default="/app/data/stations.csv")
     ap.add_argument("--catalog-from", default="2019-07-01T00:00:00Z")
+    ap.add_argument("--trigger-interval", default="2 seconds")
+    ap.add_argument("--compact-on-stop", action="store_true")
     ap.add_argument("--live-timeout-sec", type=int, default=0)
+    ap.add_argument("--stop-after-idle-sec", type=int, default=0)
     ap.add_argument("--evolved-schema", action="store_true")
     args = ap.parse_args()
 
@@ -452,8 +459,26 @@ def main():
 
     writer = stream_df.writeStream.foreachBatch(write_batch).option("checkpointLocation", ckpt)
     if is_live:
-        q = writer.trigger(processingTime="2 seconds").start()
-        if args.live_timeout_sec > 0:
+        q = writer.trigger(processingTime=args.trigger_interval).start()
+        if args.stop_after_idle_sec > 0:
+            saw_data = False
+            idle_since = None
+            while q.isActive:
+                lp = q.lastProgress
+                if lp is not None:
+                    n_in = int(lp.get("numInputRows", 0))
+                    if n_in > 0:
+                        saw_data = True
+                        idle_since = None
+                    elif saw_data:
+                        if idle_since is None:
+                            idle_since = time.time()
+                        elif time.time() - idle_since >= args.stop_after_idle_sec:
+                            print(f"[UC2/UC4 {args.run_id}] Idle for {args.stop_after_idle_sec}s after data; stopping cleanly.", flush=True)
+                            q.stop()
+                            break
+                time.sleep(3)
+        elif args.live_timeout_sec > 0:
             q.awaitTermination(args.live_timeout_sec)
             q.stop()
         else:
@@ -461,6 +486,10 @@ def main():
     else:
         q = writer.trigger(availableNow=True).start()
         q.awaitTermination()
+
+    if (not is_live) or args.compact_on_stop:
+        compact_run_partition_files(spark, cands_path, fmt, args.run_id, "candidates")
+        compact_run_partition_files(spark, preds_path, fmt, args.run_id, "predictions")
 
     print(
         f"[UC2/UC4 {args.run_id}] DONE mode={args.mode} "

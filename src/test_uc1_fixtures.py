@@ -53,3 +53,75 @@ def test_ordering_fixture(case_name, lat_label, lat_ms, exp):
     assert eng.resets == exp["resets"], f"{case_name} {lat_label} resets mismatch"
     assert sum(h["duplicates"] for h in all_health) == exp["duplicates"]
     assert sum(h["chunks_too_late"] for h in all_health) == exp["too_late"]
+
+
+def test_partition_local_heartbeats_isolate_multi_day_skew():
+    """Verify two stations on different partitions with a 5-day skew lose 0 chunks."""
+    t0 = 1_562_198_400_000  # 2019-07-04T00:00:00Z
+    five_days_ms = 5 * 86_400_000
+
+    eng_fast = Uc1ChannelEngine("CI.FUR..HHZ", sensitivity=SENS, lateness_ms=1000, run_id="skew")
+    eng_slow = Uc1ChannelEngine("CI.CLC..HHZ", sensitivity=SENS, lateness_ms=1000, run_id="skew")
+
+    # Fast partition races 5 days ahead
+    fast_hl = []
+    for sec in range(0, 62, 2):
+        _, h = eng_fast.process_chunk_arrival({
+            "seed_id": "CI.FUR..HHZ",
+            "start_event_ms": t0 + five_days_ms + sec * 1000,
+            "sampling_rate": 100.0,
+            "samples": [0] * 200,
+        })
+        fast_hl.extend(h)
+    _, h = eng_fast.process_heartbeat(t0 + five_days_ms + 65_000)
+    fast_hl.extend(h)
+
+    # Slow partition is still at Day 0; its own heartbeats flush it with 0 drops and 0 too_late
+    slow_hl = []
+    for sec in range(0, 60, 2):
+        _, h = eng_slow.process_chunk_arrival({
+            "seed_id": "CI.CLC..HHZ",
+            "start_event_ms": t0 + sec * 1000,
+            "sampling_rate": 100.0,
+            "samples": [0] * 200,
+        })
+        slow_hl.extend(h)
+    # Station goes silent; partition-local heartbeat flushes its buffered chunks & minute bucket
+    _, h = eng_slow.process_heartbeat(t0 + 65_000)
+    slow_hl.extend(h)
+
+    assert len(fast_hl) >= 1 and fast_hl[0]["chunks"] == 30
+    assert len(slow_hl) == 1 and slow_hl[0]["chunks"] == 30
+    assert eng_slow.too_late == 0 and slow_hl[0]["chunks_too_late"] == 0 and slow_hl[0]["gap_seconds"] == 0.0
+
+
+def test_minute_boundary_1sample_chunk_no_duplicate_health_row():
+    """Verify .998s 1-sample chunk (ending at :00.008) is merged into its minute without splitting health."""
+    t0 = 1_562_212_620_000  # exact minute start
+    eng = Uc1ChannelEngine("CI.CGO..HHZ", sensitivity=SENS, lateness_ms=1000, run_id="min_split")
+    hl = []
+    # Simulate 30 pairs of (199-sample @ :xx.008, 1-sample @ :xx.998) + 1s heartbeats
+    for sec in range(0, 60, 2):
+        _, h = eng.process_chunk_arrival({
+            "seed_id": "CI.CGO..HHZ",
+            "start_event_ms": t0 + sec * 1000 + 8,
+            "sampling_rate": 100.0,
+            "samples": [0] * 199,
+        })
+        hl.extend(h)
+        _, h = eng.process_heartbeat(t0 + (sec + 1) * 1000)
+        hl.extend(h)
+        _, h = eng.process_chunk_arrival({
+            "seed_id": "CI.CGO..HHZ",
+            "start_event_ms": t0 + (sec + 1) * 1000 + 998,
+            "sampling_rate": 100.0,
+            "samples": [0],
+        })
+        hl.extend(h)
+        _, h = eng.process_heartbeat(t0 + (sec + 2) * 1000)
+        hl.extend(h)
+    # Heartbeat right at minute_end + 1000 (:01.000) and then :02.000
+    for hb in (t0 + 61_000, t0 + 62_000):
+        _, h = eng.process_heartbeat(hb)
+        hl.extend(h)
+    assert len(hl) == 1 and hl[0]["minute_event_ms"] == t0 and hl[0]["chunks"] == 60

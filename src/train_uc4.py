@@ -347,7 +347,7 @@ def main():
     print(f"\nSaved unified JSON models -> {p1}, {p2}", flush=True)
 
     # 3. Write training set & model_registry entries to HDFS
-    full_df.write.mode("overwrite").parquet(f"{args.hdfs_base}/bounded/training_sets/model_name=eew_magnitude")
+    full_df.coalesce(1).write.mode("overwrite").parquet(f"{args.hdfs_base}/bounded/training_sets/model_name=eew_magnitude")
 
     reg_rows = [
         ("eew_magnitude", "v1", "linear", "v1", json.dumps(v1_prod), float(v1_metrics["mae"]), v1_prod["trained_at_ms"]),
@@ -362,7 +362,7 @@ def main():
         T.StructField("val_metric", T.DoubleType(), False),
         T.StructField("trained_at_ms", T.LongType(), False),
     ])
-    spark.createDataFrame(reg_rows, schema=reg_schema).write.mode("overwrite").parquet(
+    spark.createDataFrame(reg_rows, schema=reg_schema).coalesce(1).write.mode("overwrite").parquet(
         f"{args.hdfs_base}/model_registry/model_name=eew_magnitude"
     )
     print("[UC4 Train] Wrote training set & model_registry to HDFS.", flush=True)

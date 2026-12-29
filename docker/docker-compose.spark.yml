@@ -9,6 +9,7 @@ services:
       - "4040:4040"
     environment:
       - SPARK_LOCAL_IP=spark
+      - TZ=UTC
     volumes:
       - ./conf/core-site.xml:/opt/spark/conf/core-site.xml:ro
       - ../src:/app/src
