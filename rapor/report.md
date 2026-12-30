@@ -425,7 +425,7 @@ One day (6 July 2019, 40 stations, 3,197,778 chunks).
 |---|---|---|---|---|---|---|
 | `exp2_d1_j0_L1s` | 0 | 1 s | 42,431 | 4,773 | 2,175 | 0 |
 | `exp2_d1_j0_L5s_r2` | 0 | 5 s | 42,431 | 4,773 | 2,175 | 0 |
-| `exp2_d1_j5_L1s_v2` | 5 s | 1 s | 2,637 [[PENDING 4: ON only, or ON and OFF?]] | 25 | [[PENDING 4: matched]] | 1,006,600 (31.5%) |
+| `exp2_d1_j5_L1s_v2` | 5 s | 1 s | 2,637 | 25 | not counted | 1,006,600 (31.5%) |
 | `exp2_d1_j5_L5s` | 5 s | 5 s | 42,431 | 4,773 | 2,175 | 0 |
 
 With L = 5 s the reorder buffer absorbs all of the jitter, and the result equals the run without jitter. With L = 1 s it cannot. A dropped chunk leaves a gap of 2 s, which is longer than the 1 s reset limit, so the station's filter restarts and stays silent for a 30 s warm-up. With 31.5% of the chunks late, most stations restart again before the warm-up ends, so almost all triggers and candidates disappear. The price of L = 5 s is 4 s more alert latency (Section 5.4).
@@ -505,7 +505,7 @@ The 362 estimates correspond to 181 candidates, one more than in `exp5b_m71_s1` 
 | `exp5_14d_p2_v2` | 2 | 5,315 s | 11,158 | 1.65 |
 | `exp1_14d_bounded` | 4 | 3,546 s | 16,723 | 2.47 |
 
-All three runs use 2 GB of driver memory, 12 shuffle partitions and at most 350,000 offsets per trigger, and all three report the same 841,176 triggers and 44,783,985 chunks. [[PENDING 7: were all three made on the same computer?]]
+All three runs use 2 GB of driver memory, 12 shuffle partitions and at most 350,000 offsets per trigger, and all three report the same 841,176 triggers, 798,162 station-health rows and 44,783,985 chunks, with none too late. [[PENDING 7: were all three made on the same computer?]]
 
 Doubling the cores from 1 to 2 gives 82% of the ideal speed-up, and 4 cores give 62%. Part of every batch does not run in parallel: planning, committing the checkpoint and renaming files happen once per batch, and Kafka, HDFS and Spark share the same machine.
 
@@ -559,10 +559,10 @@ Every run writes a row to `experiment_runs` with its rules, models, offsets, spe
 | `exp3_m71_v2_uc3` | live | v2 | max | – | 6.3 |
 | `exp4_m71_clean_v2`, `exp4_m71_ft_v2` | live | v1 | max | 1000 | 6.4 |
 | `exp4_m71_clean_uc3_v2`, `exp4_m71_ft_uc3_v2` | live | v1 | max | – | 6.4 |
-| `exp5_14d_p1_v2`, `exp5_14d_p2_v2` | bounded | v1 | bounded | 1000 | 6.5 |
+| `exp5_14d_p1_v2`, `exp5_14d_p2_v2` | bounded | v1 | max | 1000 | 6.5 |
 | `demo_m71_live` | live | v1 | 1 | 1000 | 7 |
 
-Two gaps remain. Older runs, including the two 14-day runs of Experiment 1, were recorded with `code_commit = local-dev`, because the container had no git checkout, so those rows do not identify the exact code. The runs repeated on the evening of 29 December carry the commit `5d6d4019`. The rows of Experiment 2 were added after the runs, so their start and end times are not real durations.
+Two gaps remain. Older runs, including the two 14-day runs of Experiment 1, were recorded with `code_commit = local-dev`, because the container had no git checkout, so those rows do not identify the exact code. The runs repeated on the evening of 29 December carry a real commit: `86cfce0d` for the two new runs of Experiment 5a and `5d6d4019` for the others. The UC1 code is the same in both commits. The rows of Experiment 2 were added after the runs, so their start and end times are not real durations.
 
 ## 7. Hive and scorer output
 
@@ -590,7 +590,14 @@ The queries are in `rapor/hive/rapor_ekranlari.hql`. S1–S3 show the live demo 
 
 ![Screenshot S10](ekran/ss_S10_experiment_runs.png)
 
-*Screenshot S10. The provenance table `experiment_runs`.* [[PENDING 10: take S10 again; `demo_m71_live`, `exp5_14d_p1_v2` and `exp5_14d_p2_v2` are missing]]
+*Screenshot S10. The provenance table `experiment_runs` on the evening of 29 December (28 runs).* [[PENDING 10: take S10 again after the last rows are added; `demo_m71_live` and the two runs below are missing]]
+
+The two runs of Experiment 5a finished after this screenshot. Their rows in `experiment_runs`:
+
+| run_id | Kind | Speed | L (ms) | Start (UTC) | End (UTC) | Commit |
+|---|---|---|---|---|---|---|
+| `exp5_14d_p2_v2` | bounded | max | 1000 | 2026-12-29 16:48:41 | 2026-12-29 18:17:15 | `86cfce0d` |
+| `exp5_14d_p1_v2` | bounded | max | 1000 | 2026-12-29 18:17:37 | 2026-12-29 20:43:41 | `86cfce0d` |
 
 ![Screenshot S11](ekran/ss_UC3_49280.png)
 
