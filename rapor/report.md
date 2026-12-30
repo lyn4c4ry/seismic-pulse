@@ -505,7 +505,7 @@ The 362 estimates correspond to 181 candidates, one more than in `exp5b_m71_s1` 
 | `exp5_14d_p2_v2` | 2 | 5,315 s | 11,158 | 1.65 |
 | `exp1_14d_bounded` | 4 | 3,546 s | 16,723 | 2.47 |
 
-All three runs use 2 GB of driver memory, 12 shuffle partitions and at most 350,000 offsets per trigger, and all three report the same 841,176 triggers, 798,162 station-health rows and 44,783,985 chunks, with none too late. [[PENDING 7: were all three made on the same computer?]]
+All three runs were made on the same computer. They use 2 GB of driver memory, 12 shuffle partitions and at most 350,000 offsets per trigger, and all three report the same 841,176 triggers, 798,162 station-health rows and 44,783,985 chunks, with none too late.
 
 Doubling the cores from 1 to 2 gives 82% of the ideal speed-up, and 4 cores give 62%. Part of every batch does not run in parallel: planning, committing the checkpoint and renaming files happen once per batch, and Kafka, HDFS and Spark share the same machine.
 
